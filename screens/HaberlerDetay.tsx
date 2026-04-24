@@ -11,16 +11,18 @@ import TabBar from './TabBar';
 import Footer from './Footer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export default function HaberlerDetay({ route, navigation }) {
-  const { id } = route.params;
+  const { id, slug } = route.params || {};
   const [loading, setLoading] = useState(true);
   const [haber, setHaber] = useState<any>(null);
   const [ads, setAds] = useState<any[]>([]);
   const [adsLoading, setAdsLoading] = useState(true);
   const [currentAdIndex, setCurrentAdIndex] = useState(0);
   const fadeAnim = useRef(new Animated.Value(1)).current;
+  const [notificationCount, setNotificationCount] = useState(0);
 
   useEffect(() => {
     fetchHaberDetay();
@@ -48,22 +50,39 @@ export default function HaberlerDetay({ route, navigation }) {
     }
   }, [ads]);
 
-  const fetchHaberDetay = async () => {
-    try {
-      const response = await fetch(`https://app.akibmedya.com/kategoriler/detay?id=${id}`);
-      const json = await response.json();
-      if (json.hata === 0) setHaber(json.veri);
-      else Alert.alert("Hata", json.hata_mesaj || "Detay alınamadı");
-    } catch (error: any) {
-      Alert.alert("Bağlantı Hatası", error.message);
-    } finally {
-      setLoading(false);
+const fetchHaberDetay = async () => {
+  try {
+    let url = "";
+
+    if (slug) {
+      url = `https://app.akibmedya.com/kategoriler/detay?slug=${slug}`;
+    } else if (id) {
+      url = `https://app.akibmedya.com/kategoriler/detay?id=${id}`;
+    } else {
+      throw new Error("Parametre bulunamadı");
     }
-  };
+
+    console.log("API URL:", url);
+
+    const response = await fetch(url);
+    const json = await response.json();
+
+    if (json.hata === 0) {
+      setHaber(json.veri);
+    } else {
+      Alert.alert("Hata", json.hata_mesaj || "Detay alınamadı");
+    }
+
+  } catch (error: any) {
+    Alert.alert("Bağlantı Hatası", error.message);
+  } finally {
+    setLoading(false);
+  }
+};
 
   const fetchAds = async () => {
     try {
-      const response = await fetch('https://avrupaninsesi.com/wp-json/wp/v2/reklam');
+      const response = await fetch('https://app.akibmedya.com/reklamlar/index');
       const json = await response.json();
       if (json.length > 0) setAds(json);
     } catch (error) {
@@ -79,6 +98,26 @@ export default function HaberlerDetay({ route, navigation }) {
     const now = new Date();
     return `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()} ${days[now.getDay()]}`;
   };
+
+  const NOTIFICATIONS_STORAGE_KEY = '@app_notifications';
+
+const loadNotificationCount = async () => {
+  try {
+    const stored = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+    const list = stored ? JSON.parse(stored) : [];
+    const unreadCount = list.filter(n => !n.read).length; // okunmamışları say
+    setNotificationCount(unreadCount);
+  } catch (e) {
+    console.log('❌ notificationCount okunamadı', e);
+  }
+};
+
+useEffect(() => {
+  const unsubscribe = navigation.addListener('focus', () => {
+    loadNotificationCount(); // her ana sayfa açıldığında badge güncellenir
+  });
+  return unsubscribe;
+}, [navigation]);
 
   const handleSave = async () => {
     try {
@@ -100,14 +139,28 @@ export default function HaberlerDetay({ route, navigation }) {
     }
   };
 
-  const handleShare = async () => {
-    try {
-      const shareUrl = haber.url || `https://avrupaninsesi.com/haber/${id}`;
-      await Share.share({ message: `${shareUrl}` });
-    } catch (error) {
-      Alert.alert("Hata", "Paylaşım yapılamadı");
+const handleShare = async () => {
+  try {
+    let slug = "";
+
+    if (haber.url) {
+      // Baştaki http/https varsa temizle
+      slug = haber.url
+        .replace("https://avrupaguncel.com/", "")
+        .replace("https://avrupaguncel.com/", "")
+        .replace(/^\/+/, "");
     }
-  };
+
+    const shareUrl = `https://avrupaguncel.com/${slug}`;
+
+    await Share.share({
+      message: `${haber.baslik}\n\n${shareUrl}`,
+    });
+
+  } catch (error) {
+    Alert.alert("Hata", "Paylaşım yapılamadı");
+  }
+};
 
   if (loading) {
     return (
@@ -228,15 +281,19 @@ export default function HaberlerDetay({ route, navigation }) {
 
           <Footer
             socialLinks={[
-              { name: "facebook", url: "https://www.facebook.com/avrupaninsesi" },
-              { name: "twitter", url: "https://x.com/avrupaninsesieu" },
-              { name: "instagram", url: "https://www.instagram.com/avrupaninsesi" },
-              { name: "youtube", url: "https://www.youtube.com/@AvrupannSesi" }
+              { name: "facebook", url: "https:\/\/www.facebook.com\/akibmedya" },
+              { name: "instagram", url: "https:\/\/www.instagram.com\/akibmedya"},
+              { name: "youtube", url: "https:\/\/www.youtube.com\/@akibmedya"},
+              { name: "x", url: "https:\/\/x.com\/akibmedya"},
             ]}
           />
         </ScrollView>
-        <TabBar navigation={navigation} />
-      </View>
+         </View>
+         <TabBar
+  navigation={navigation}
+  notificationCount={notificationCount} // badge burada
+  onClearNotifications={() => setNotificationCount(0)}
+/> 
     </SafeAreaView>
   );
 }

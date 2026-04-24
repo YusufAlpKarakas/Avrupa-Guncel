@@ -237,10 +237,10 @@ export default function Kaydedilenler({ navigation }) {
 
           <Footer
             socialLinks={[
-              { name: "facebook", url: "https://www.facebook.com/avrupaninsesi" },
-              { name: "twitter", url: "https://x.com/avrupaninsesieu" },
-              { name: "instagram", url: "https://www.instagram.com/avrupaninsesi" },
-              { name: "youtube", url: "https://www.youtube.com/@AvrupannSesi" }
+              { name: "facebook", url: "https:\/\/www.facebook.com\/akibmedya" },
+              { name: "instagram", url: "https:\/\/www.instagram.com\/akibmedya"},
+              { name: "youtube", url: "https:\/\/www.youtube.com\/@akibmedya"},
+              { name: "x", url: "https:\/\/x.com\/akibmedya"},
             ]}
           />
         </ScrollView>

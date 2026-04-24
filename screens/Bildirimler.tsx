@@ -23,7 +23,7 @@ import { PermissionsAndroid } from "react-native";
 import { Swipeable } from "react-native-gesture-handler";
 import Icon from "react-native-vector-icons/MaterialCommunityIcons";
 
-const BASE_URL = "https://avrupaninsesi.com";
+const BASE_URL = "https://app.akibmedya.com";
 const NOTIFICATIONS_STORAGE_KEY = '@app_notifications';
 
 export default function Bildirimler({ navigation }) {
@@ -36,6 +36,49 @@ export default function Bildirimler({ navigation }) {
   const footerAdIndex = useRef(1);
   const headerFadeAnim = useRef(new Animated.Value(1)).current;
   const footerFadeAnim = useRef(new Animated.Value(1)).current;
+  const [notificationCount, setNotificationCount] = useState(0);
+
+  useEffect(() => {
+  const unsubscribe = navigation.addListener('focus', async () => {
+    // AsyncStorage’daki tüm bildirimleri okundu yap
+    const stored = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+    const list = stored ? JSON.parse(stored) : [];
+    const updated = list.map(n => ({ ...n, read: true }));
+    await AsyncStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(updated));
+
+    setNotificationCount(0); // badge sıfırla
+    loadNotifications(); // kendi sayfa state’ini güncelle
+  });
+
+  return unsubscribe;
+}, [navigation]);
+
+const unsubscribe = messaging().onMessage(async remoteMessage => {
+  console.log("Yeni Bildirim Geldi:", remoteMessage);
+
+  await saveNotificationToStorage(remoteMessage);
+
+  // AsyncStorage’dan unread sayısını al ve TabBar’a gönder
+  const stored = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+  const list = stored ? JSON.parse(stored) : [];
+  const unreadCount = list.filter(n => !n.read).length;
+  setNotificationCount(unreadCount);
+
+  loadNotifications(); // kendi sayfanı güncelle
+});
+
+const loadNotifications = async () => {
+  try {
+    const storedNotifications = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+    const parsed = storedNotifications ? JSON.parse(storedNotifications) : [];
+    setBildirimler(parsed.reverse().slice(0, 20));
+    setLoading(false);
+  } catch (e) {
+    console.error("Bildirimler yüklenirken hata:", e);
+    setLoading(false);
+  }
+};
+
 
   useEffect(() => {
     requestPermission();
@@ -77,43 +120,52 @@ export default function Bildirimler({ navigation }) {
     }
   };
 
-  async function saveNotificationToStorage(notification) {
-    try {
-      const existingNotificationsJson = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
-      let existingNotifications = existingNotificationsJson ? JSON.parse(existingNotificationsJson) : [];
+const MAX_NOTIFICATION = 20;
 
-      const notificationId = notification.messageId;
+async function saveNotificationToStorage(notification) {
+  try {
+    const existingNotificationsJson = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+    let existingNotifications = existingNotificationsJson
+      ? JSON.parse(existingNotificationsJson)
+      : [];
 
-      if (existingNotifications.some(notif => notif.id === notificationId)) return;
+    // HER ZAMAN UNIQUE ID
+    const notificationId = `${Date.now()}-${Math.random()
+      .toString(36)
+      .substr(2, 9)}`;
 
-      const newNotification = {
-        id: notificationId,
-        title: notification.data?.title || 'Başlıksız Bildirim',
-        body: notification.notification?.body || 'İçerik Bulunamadı',
-        data: notification.data || {},
-        date: new Date().toISOString(),
-        read: false,
-      };
+    const newNotification = {
+      id: notificationId,
+      title: notification.data?.title || 'Başlıksız Bildirim',
+      body: notification.notification?.body || 'İçerik Bulunamadı',
+      data: notification.data || {},
+      date: new Date().toISOString(),
+      read: false,
+    };
 
-      existingNotifications.push(newNotification);
-      await AsyncStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(existingNotifications));
+    // Yeni bildirimi sona ekle
+    existingNotifications.push(newNotification);
 
-    } catch (e) {
-      console.error("Bildirim AsyncStorage'a kaydedilirken hata:", e);
+    // 20'yi geçerse en eskileri sil
+    if (existingNotifications.length > MAX_NOTIFICATION) {
+      existingNotifications = existingNotifications.slice(
+        existingNotifications.length - MAX_NOTIFICATION
+      );
     }
+
+    await AsyncStorage.setItem(
+      NOTIFICATIONS_STORAGE_KEY,
+      JSON.stringify(existingNotifications)
+    );
+
+  } catch (e) {
+    console.error("Bildirim kaydedilirken hata:", e);
   }
+}
 
-  const loadNotifications = async () => {
-    try {
-      const storedNotifications = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
-      const parsed = storedNotifications ? JSON.parse(storedNotifications) : [];
-      setBildirimler(parsed.reverse());
-      setLoading(false);
-    } catch (e) {
-      console.error("Bildirimler yüklenirken hata:", e);
-      setLoading(false);
-    }
-  };
+
+
+
 
   const deleteNotification = async (id) => {
     try {
@@ -137,6 +189,11 @@ export default function Bildirimler({ navigation }) {
   const handleLink = (url) => {
     Linking.openURL(url).catch(() => Alert.alert("Hata", "Link açılamadı"));
   };
+  const clearUnreadCount = async () => {
+  await AsyncStorage.setItem(UNREAD_COUNT_KEY, "0");
+  setNotificationCount(0);
+};
+
 
   const renderRightActions = (item) => (
     <View style={{ flexDirection: "row" }}>
@@ -291,8 +348,9 @@ export default function Bildirimler({ navigation }) {
       <FlatList
         data={bildirimler}
         renderItem={renderItem}
-        keyExtractor={(item) => item.id.toString()}
-        contentContainerStyle={{ padding: 10, paddingBottom: 80 }}
+keyExtractor={(item, index) =>
+  item?.id ? String(item.id) : `fallback-${index}`
+}        contentContainerStyle={{ padding: 10, paddingBottom: 80 }}
         ListEmptyComponent={<Text style={styles.emptyText}>Henüz bildirim bulunmuyor.</Text>}
         ListFooterComponent={
           <View>
@@ -300,10 +358,10 @@ export default function Bildirimler({ navigation }) {
 
             <Footer
               socialLinks={[
-                { name: "facebook", url: "https://www.facebook.com/avrupaninsesi" },
-                { name: "twitter", url: "https://x.com/avrupaninsesieu" },
-                { name: "instagram", url: "https://www.instagram.com/avrupaninsesi" },
-                { name: "youtube", url: "https://www.youtube.com/@AvrupannSesi" },
+              { name: "facebook", url: "https:\/\/www.facebook.com\/akibmedya" },
+              { name: "instagram", url: "https:\/\/www.instagram.com\/akibmedya"},
+              { name: "youtube", url: "https:\/\/www.youtube.com\/@akibmedya"},
+              { name: "x", url: "https:\/\/x.com\/akibmedya"},
               ]}
               handlePress={handleLink}
             />
@@ -312,9 +370,12 @@ export default function Bildirimler({ navigation }) {
       />
 
       {/* notificationCount propunu gönderiyoruz */}
-<TabBar 
-  navigation={navigation} 
+<TabBar
+  navigation={navigation}
+  notificationCount={notificationCount}
+  onClearNotifications={() => setNotificationCount(0)}
 />
+
     </SafeAreaView>
   );
 }
@@ -346,5 +407,4 @@ const styles = StyleSheet.create({
     alignItems: "center",
     zIndex: 10
   }
-
 });

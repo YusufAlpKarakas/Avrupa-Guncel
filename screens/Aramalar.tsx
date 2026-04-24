@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState,useEffect } from "react";
 import {
   View,
   Text,
@@ -18,16 +18,16 @@ import { useNavigation } from "@react-navigation/native";
 import Header from "./Header";
 import TabBar from "./TabBar";
 import Footer from "./Footer";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const BASE_URL = "https://api.avrupaninsesi.com";
+const BASE_URL = "https://app.akibmedya.com";
 
 const socialLinks = [
-  { name: "facebook", url: "https://facebook.com" },
-  { name: "instagram", url: "https://instagram.com" },
-  { name: "youtube", url: "https://youtube.com" },
-  { name: "twitter", url: "https://twitter.com" },
-  { name: "gmail", url: "mailto:example@gmail.com" },
-];
+    { name: "facebook", url: "https:\/\/www.facebook.com\/akibmedya", color: "#1877F2" },
+    { name: "instagram", url: "https:\/\/www.instagram.com\/akibmedya", color: "#E1306C" },
+    { name: "youtube", url: "https:\/\/www.youtube.com\/@akibmedya", color: "#FF0000" },
+    { name: "x", url: "https:\/\/x.com\/akibmedya", color: "#000000" },
+];   
 
 const Aramalar = () => {
   const navigation = useNavigation();
@@ -37,6 +37,7 @@ const Aramalar = () => {
   const [page, setPage] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
   const [hasMore, setHasMore] = useState(true);
+  const [notificationCount, setNotificationCount] = useState(0);
 
   const fetchResults = async (arananKelime: string, sayfa = 1) => {
     if (!arananKelime) return;
@@ -69,6 +70,24 @@ const Aramalar = () => {
       setRefreshing(false);
     }
   };
+      const NOTIFICATIONS_STORAGE_KEY = '@app_notifications';
+
+const loadNotificationCount = async () => {
+  try {
+    const stored = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+    const list = stored ? JSON.parse(stored) : [];
+    const unreadCount = list.filter(n => !n.read).length; // okunmamışları say
+    setNotificationCount(unreadCount);
+  } catch (e) {
+    console.log('❌ notificationCount okunamadı', e);
+  }
+};
+useEffect(() => {
+  const unsubscribe = navigation.addListener('focus', () => {
+    loadNotificationCount(); // her ana sayfa açıldığında badge güncellenir
+  });
+  return unsubscribe;
+}, [navigation]);
 
   const onSearch = () => {
     setPage(1);
@@ -199,18 +218,22 @@ const Aramalar = () => {
           ListFooterComponent={
           <Footer
             socialLinks={[
-              { name: "facebook", url: "https://www.facebook.com/avrupaninsesi" },
-              { name: "twitter", url: "https://x.com/avrupaninsesieu" }, // X yerine twitter icon
-              { name: "instagram", url: "https://www.instagram.com/avrupaninsesi" },
-              { name: "youtube", url: "https://www.youtube.com/@AvrupannSesi" }
+              { name: "facebook", url: "https:\/\/www.facebook.com\/akibmedya" },
+              { name: "instagram", url: "https:\/\/www.instagram.com\/akibmedya"},
+              { name: "youtube", url: "https:\/\/www.youtube.com\/@akibmedya"},
+              { name: "x", url: "https:\/\/x.com\/akibmedya"},
             ]}
           />          }
         />
       )}
 
       {/* TabBar */}
-      <TabBar navigation={navigation} />
-    </SafeAreaView>
+         <TabBar
+  navigation={navigation}
+  notificationCount={notificationCount} // badge burada
+  onClearNotifications={() => setNotificationCount(0)}
+/>     
+</SafeAreaView>
   );
 };
 

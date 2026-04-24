@@ -24,6 +24,7 @@ import Footer from "./Footer";
 import TabBar from "./TabBar";
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
+const BASE_URL = "https://app.akibmedya.com";
 
 export default function VideoGaleri({ navigation, kategori_id = 111 }) {
   const [videoList, setVideoList] = useState([]);
@@ -32,13 +33,18 @@ export default function VideoGaleri({ navigation, kategori_id = 111 }) {
   const [isFetchingMore, setIsFetchingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
 
-  const [ads, setAds] = useState([]);
+  // 🔴 REKLAM STATE’LERİ (YENİ API UYUMLU)
+  const [headerAds, setHeaderAds] = useState([]);
+  const [inlineAds, setInlineAds] = useState([]);
+  const [footerAds, setFooterAds] = useState([]);
   const [adsLoading, setAdsLoading] = useState(true);
+  const [notificationCount, setNotificationCount] = useState(0);
   const [currentAdIndex, setCurrentAdIndex] = useState(0);
   const [mergedData, setMergedData] = useState([]);
 
   const adFadeAnim = useRef(new Animated.Value(1)).current;
 
+  /* ------------------ TARİH ------------------ */
   const getFormattedDate = () => {
     const days = ["Pazar","Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi"];
     const months = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -46,17 +52,21 @@ export default function VideoGaleri({ navigation, kategori_id = 111 }) {
     return `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()} ${days[now.getDay()]}`;
   };
 
+  /* ------------------ VİDEOLAR ------------------ */
   const fetchVideos = async (page = 1) => {
     if (videoLoading) return;
     if (!hasMore && page !== 1) return;
 
     try {
       setVideoLoading(true);
-      const response = await fetch(`https://app.akibmedya.com/kategoriler/liste?id=${kategori_id}&sayfa=${page}`);
+      const response = await fetch(
+        `${BASE_URL}/kategoriler/liste?id=${kategori_id}&sayfa=${page}`
+      );
       const json = await response.json();
 
-      if (json.hata === 0 && Array.isArray(json.veri)) {
+      if (json?.hata === 0 && Array.isArray(json.veri)) {
         const incoming = json.veri;
+
         if (incoming.length === 0) {
           setHasMore(false);
           return;
@@ -64,12 +74,16 @@ export default function VideoGaleri({ navigation, kategori_id = 111 }) {
 
         const fixedList = incoming.map(item => ({
           ...item,
-          resim: item.resim || "https://via.placeholder.com/400x220.png?text=Video+Yok",
+          resim: item.resim
+            ? item.resim.startsWith("http")
+              ? item.resim
+              : `${BASE_URL}${item.resim}`
+            : "https://via.placeholder.com/400x220.png?text=Video+Yok",
         }));
 
         setVideoList(prev => {
-          const existingIds = new Set(prev.map(v => v.id));
-          const newItems = fixedList.filter(v => !existingIds.has(v.id));
+          const ids = new Set(prev.map(v => v.id));
+          const newItems = fixedList.filter(v => !ids.has(v.id));
           if (newItems.length === 0) {
             setHasMore(false);
             return prev;
@@ -82,20 +96,43 @@ export default function VideoGaleri({ navigation, kategori_id = 111 }) {
         setHasMore(false);
       }
     } catch (err) {
-      console.log("Video Galeri Hatası:", err.message);
+      console.log("Video Galeri Hatası:", err);
     } finally {
       setVideoLoading(false);
       setIsFetchingMore(false);
     }
   };
+  const NOTIFICATIONS_STORAGE_KEY = '@app_notifications';
 
+const loadNotificationCount = async () => {
+  try {
+    const stored = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+    const list = stored ? JSON.parse(stored) : [];
+    const unreadCount = list.filter(n => !n.read).length; // okunmamışları say
+    setNotificationCount(unreadCount);
+  } catch (e) {
+    console.log('❌ notificationCount okunamadı', e);
+  }
+};
+
+useEffect(() => {
+  const unsubscribe = navigation.addListener('focus', () => {
+    loadNotificationCount(); // her ana sayfa açıldığında badge güncellenir
+  });
+  return unsubscribe;
+}, [navigation]);
+
+  /* ------------------ REKLAMLAR (HEADER / İKİNCİ / ÜÇÜNCÜ) ------------------ */
   const fetchAds = async () => {
     try {
       setAdsLoading(true);
-      const response = await fetch("https://api.avrupaninsesi.com/reklamlar/index");
+      const response = await fetch(`${BASE_URL}/reklamlar/index`);
       const json = await response.json();
-      if (json.hata === 0 && Array.isArray(json.veri)) {
-        setAds(json.veri);
+
+      if (json?.hata === 0 && json?.veri) {
+        setHeaderAds(json.veri.header || []);
+        setInlineAds(json.veri.ikinci || []);
+        setFooterAds(json.veri.ucuncu || []);
       }
     } catch (error) {
       console.log("Reklam Hatası:", error);
@@ -104,21 +141,33 @@ export default function VideoGaleri({ navigation, kategori_id = 111 }) {
     }
   };
 
+  /* ------------------ INLINE REKLAM ROTASYONU ------------------ */
   useEffect(() => {
-    if (!ads || ads.length === 0) return;
+    if (!inlineAds || inlineAds.length < 2) return;
+
     const interval = setInterval(() => {
       InteractionManager.runAfterInteractions(() => {
-        Animated.timing(adFadeAnim, { toValue: 0, duration: 800, useNativeDriver: true }).start(() => {
-          setCurrentAdIndex(prev => (prev + 1) % ads.length);
-          Animated.timing(adFadeAnim, { toValue: 1, duration: 800, useNativeDriver: true }).start();
+        Animated.timing(adFadeAnim, {
+          toValue: 0,
+          duration: 800,
+          useNativeDriver: true,
+        }).start(() => {
+          setCurrentAdIndex(prev => (prev + 1) % inlineAds.length);
+          Animated.timing(adFadeAnim, {
+            toValue: 1,
+            duration: 800,
+            useNativeDriver: true,
+          }).start();
         });
       });
     }, 8000);
-    return () => clearInterval(interval);
-  }, [ads]);
 
+    return () => clearInterval(interval);
+  }, [inlineAds]);
+
+  /* ------------------ DATA BİRLEŞTİR ------------------ */
   useEffect(() => {
-    if (!videoList || videoList.length === 0 || !ads || ads.length === 0) {
+    if (!videoList.length) {
       setMergedData([]);
       return;
     }
@@ -128,60 +177,58 @@ export default function VideoGaleri({ navigation, kategori_id = 111 }) {
 
     videoList.forEach((video, index) => {
       mixed.push({ type: "video", data: video });
-      if ((index + 1) % 3 === 0) {
-        if (ads.length > 0) {
-          const adIndex = (currentAdIndex + adPointer) % ads.length;
-          adPointer++;
-          mixed.push({ type: "ad", data: ads[adIndex] });
-        }
+
+      if ((index + 1) % 3 === 0 && inlineAds.length > 0) {
+        const adIndex = (currentAdIndex + adPointer) % inlineAds.length;
+        adPointer++;
+        mixed.push({ type: "ad", data: inlineAds[adIndex] });
       }
     });
 
     setMergedData(mixed);
-  }, [videoList, ads, currentAdIndex]);
+  }, [videoList, inlineAds, currentAdIndex]);
 
   useEffect(() => {
     fetchVideos(1);
     fetchAds();
   }, []);
 
+  /* ------------------ VİDEO KAYDET ------------------ */
   const handleSaveVideo = async (item) => {
     try {
       const saved = await AsyncStorage.getItem("kaydedilenVideolar");
       const savedList = saved ? JSON.parse(saved) : [];
+
       if (savedList.some(x => x.id === item.id)) {
         Alert.alert("Bilgi", "Bu video zaten kaydedilmiş.");
         return;
       }
+
       savedList.push(item);
       await AsyncStorage.setItem("kaydedilenVideolar", JSON.stringify(savedList));
       Alert.alert("Başarılı", "Video kaydedildi!");
-    } catch (e) {
-      Alert.alert("Hata", "Kayıt yapılırken bir hata oldu.");
+    } catch {
+      Alert.alert("Hata", "Kayıt sırasında hata oluştu.");
     }
   };
 
+  /* ------------------ ITEM ------------------ */
   const renderItem = ({ item }) => {
     if (item.type === "ad") {
       const ad = item.data || {};
-      const adImage = ad.acf?.reklam_gorseli2 || ad.resim || "https://via.placeholder.com/400x100?text=Reklam";
-      const adLink = ad.acf?.reklam_linki || ad.link || null;
+      if (!ad?.resim) return null;
+
+      const imageUrl = ad.resim.startsWith("http")
+        ? ad.resim
+        : `${BASE_URL}${ad.resim}`;
 
       return (
         <TouchableOpacity
           style={styles.reklamContainer}
-          onPress={async () => {
-            if (!adLink) return;
-            try {
-              const can = await Linking.canOpenURL(adLink);
-              if (can) Linking.openURL(adLink);
-            } catch (e) {
-              console.log("Link açılamadı:", e);
-            }
-          }}
+          onPress={() => ad.link && Linking.openURL(ad.link)}
         >
           <Animated.Image
-            source={{ uri: adImage }}
+            source={{ uri: imageUrl }}
             style={[styles.adImage, { opacity: adFadeAnim }]}
             resizeMode="cover"
           />
@@ -189,19 +236,24 @@ export default function VideoGaleri({ navigation, kategori_id = 111 }) {
       );
     }
 
-    const video = item.data || {};
+    const video = item.data;
     return (
       <View style={styles.videoCard}>
-        <TouchableOpacity activeOpacity={0.85} onPress={() => navigation.navigate("HaberlerDetay", { id: video.id })}>
-          <Image source={{ uri: video.resim }} style={styles.videoThumbnail} resizeMode="cover" />
+        <TouchableOpacity onPress={() => navigation.navigate("HaberlerDetay", { id: video.id })}>
+          <Image source={{ uri: video.resim }} style={styles.videoThumbnail} />
           <View style={styles.playButton}>
             <Icon name="play-circle-outline" size={50} color="#fff" />
           </View>
         </TouchableOpacity>
+
         <View style={styles.videoOverlay}>
-          <Text style={styles.videoTitle}>{video.baslik || "Başlık yok"}</Text>
+          <Text style={styles.videoTitle}>{video.baslik}</Text>
         </View>
-        <TouchableOpacity style={styles.videoSaveBtn} onPress={() => handleSaveVideo(video)}>
+
+        <TouchableOpacity
+          style={styles.videoSaveBtn}
+          onPress={() => handleSaveVideo(video)}
+        >
           <Icon name="bookmark-outline" size={22} color="#fff" />
         </TouchableOpacity>
       </View>
@@ -220,39 +272,35 @@ export default function VideoGaleri({ navigation, kategori_id = 111 }) {
       <Header navigation={navigation} getFormattedDate={getFormattedDate} />
 
       {videoLoading && videoPage === 1 ? (
-        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", marginTop: 50 }}>
+        <View style={styles.loading}>
           <ActivityIndicator size="large" color="#555" />
-          <Text style={{ fontSize: 16, color: "#555", marginTop: 10 }}>Yükleniyor...</Text>
+          <Text style={styles.loadingText}>Yükleniyor...</Text>
         </View>
       ) : (
         <FlatList
           data={mergedData}
           renderItem={renderItem}
           keyExtractor={(item, index) =>
-            item.type === "video" ? `video-${item.data?.id ?? index}` : `ad-${item.data?.id ?? index}-${index}`
+            item.type === "video"
+              ? `video-${item.data.id}`
+              : `ad-${index}`
           }
           onEndReached={loadMoreVideos}
           onEndReachedThreshold={0.6}
           ListHeaderComponent={() => (
             <View>
-              {ads.length > 0 && (
+              {!adsLoading && headerAds[0] && (
                 <TouchableOpacity
                   style={styles.reklamContainer}
-                  onPress={async () => {
-                    const adLink = ads[currentAdIndex]?.acf?.reklam_linki || ads[currentAdIndex]?.link || null;
-                    if (!adLink) return;
-                    try {
-                      const can = await Linking.canOpenURL(adLink);
-                      if (can) Linking.openURL(adLink);
-                    } catch (e) {
-                      console.log("Link açılamadı:", e);
-                    }
-                  }}
+                  onPress={() => headerAds[0].link && Linking.openURL(headerAds[0].link)}
                 >
-                  <Animated.Image
-                    source={{ uri: ads[currentAdIndex]?.acf?.reklam_gorseli2 || ads[currentAdIndex]?.resim }}
-                    style={[styles.adImage, { opacity: adFadeAnim }]}
-                    resizeMode="cover"
+                  <Image
+                    source={{
+                      uri: headerAds[0].resim.startsWith("http")
+                        ? headerAds[0].resim
+                        : `${BASE_URL}${headerAds[0].resim}`,
+                    }}
+                    style={styles.adImage}
                   />
                 </TouchableOpacity>
               )}
@@ -260,37 +308,64 @@ export default function VideoGaleri({ navigation, kategori_id = 111 }) {
             </View>
           )}
           ListFooterComponent={() => (
-            <Footer
-              socialLinks={[
-                { name: "facebook", url: "https://www.facebook.com/avrupaninsesi" },
-                { name: "twitter", url: "https://x.com/avrupaninsesieu" },
-                { name: "instagram", url: "https://www.instagram.com/avrupaninsesi" },
-                { name: "youtube", url: "https://www.youtube.com/@AvrupannSesi" },
-              ]}
-            />
+            <>
+              {!adsLoading && footerAds[0] && (
+                <TouchableOpacity
+                  style={styles.reklamContainer}
+                  onPress={() => footerAds[0].link && Linking.openURL(footerAds[0].link)}
+                >
+                  <Image
+                    source={{
+                      uri: footerAds[0].resim.startsWith("http")
+                        ? footerAds[0].resim
+                        : `${BASE_URL}${footerAds[0].resim}`,
+                    }}
+                    style={styles.adImage}
+                  />
+                </TouchableOpacity>
+              )}
+              <Footer
+                socialLinks={[
+              { name: "facebook", url: "https:\/\/www.facebook.com\/akibmedya" },
+              { name: "instagram", url: "https:\/\/www.instagram.com\/akibmedya"},
+              { name: "youtube", url: "https:\/\/www.youtube.com\/@akibmedya"},
+              { name: "x", url: "https:\/\/x.com\/akibmedya"},
+                ]}
+              />
+            </>
           )}
-          contentContainerStyle={{ paddingBottom: 100 }}
-          removeClippedSubviews
+          contentContainerStyle={{ paddingBottom: 120 }}
         />
       )}
 
-      <View style={styles.fixedTabBar}>
-        <TabBar navigation={navigation} />
-      </View>
+<TabBar
+  navigation={navigation}
+  notificationCount={notificationCount} // badge burada
+  onClearNotifications={() => setNotificationCount(0)}
+/>        
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#fff" },
+  loading: { flex: 1, justifyContent: "center", alignItems: "center", marginTop: 50 },
+  loadingText: { fontSize: 16, color: "#555", marginTop: 10 },
   sectionTitle: { fontSize: 21, fontWeight: "bold", padding: 15, color: "#333" },
-  videoCard: { width: SCREEN_WIDTH, height: 230, marginBottom: 20, backgroundColor: "#000", position: "relative" },
+  videoCard: { width: SCREEN_WIDTH, height: 230, marginBottom: 20, backgroundColor: "#000" },
   videoThumbnail: { width: "100%", height: "100%" },
   playButton: { position: "absolute", top: "40%", left: "40%" },
   videoOverlay: { position: "absolute", bottom: 15, left: 15, right: 15 },
   videoTitle: { color: "#fff", fontSize: 18, fontWeight: "bold" },
-  videoSaveBtn: { position: "absolute", top: 12, right: 12, backgroundColor: "rgba(0,0,0,0.6)", padding: 8, borderRadius: 20 },
+  videoSaveBtn: {
+    position: "absolute",
+    top: 12,
+    right: 12,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    padding: 8,
+    borderRadius: 20,
+  },
   reklamContainer: { marginHorizontal: 15, marginBottom: 15, borderRadius: 12, overflow: "hidden" },
-  adImage: { width: SCREEN_WIDTH - 30, height: SCREEN_WIDTH * 0.2 },
+  adImage: { width: SCREEN_WIDTH - 30,height: SCREEN_WIDTH * 0.2,resizeMode: "stretch", },
   fixedTabBar: { position: "absolute", bottom: 0, left: 0, right: 0 },
 });

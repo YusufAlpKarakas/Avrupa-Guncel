@@ -4,33 +4,39 @@
     "slug": "akib",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/akib-favicon.jpg",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/akib-favicon.jpg",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.talhaakiin.akib"
     },
     "android": {
-      "googleServicesFile": "./android/app/google-services.json",
+      "package": "com.talhaakiin.akib",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/akib-favicon.jpg",
         "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": true,
-      "package": "com.talhaakiin.akib"
+      "edgeToEdgeEnabled": true
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/akib-favicon.jpg"
     },
+    "plugins": [
+      "expo-video",
+      "@react-native-firebase/app",
+      "@react-native-firebase/messaging"
+    ],
     "extra": {
       "eas": {
-        "projectId": "f8ae9700-6271-4042-9cb3-023482e2115f"
+        "projectId": "0e9c5181-58b7-4fcc-a149-2f5a6ec29bbc"
       }
-    }
+    },
+    "owner": "yusufalpkarakas"
   }
 }

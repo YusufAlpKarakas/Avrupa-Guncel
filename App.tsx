@@ -2,7 +2,7 @@ import React from 'react';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createDrawerNavigator } from '@react-navigation/drawer';
-import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { StyleSheet } from 'react-native';
 
 // Sayfalar
@@ -19,7 +19,7 @@ import Haberler from './screens/VideoGaleri';
 import Aramalar from './screens/Aramalar';
 import { useNotification } from './src/notification/useNotification';
 import VideoGaleri from './screens/VideoGaleri';
-
+import FooterDetay from './screens/FooterDetay';
 const Stack = createNativeStackNavigator();
 const Drawer = createDrawerNavigator();
 
@@ -37,6 +37,7 @@ function DrawerStack() {
       <Stack.Screen name="FotoGaleri" component={FotoGaleri} />
       <Stack.Screen name="VideoGaleri" component={VideoGaleri} />
       <Stack.Screen name="Aramalar" component={Aramalar} />
+      <Stack.Screen name="FooterDetay" component={FooterDetay} />
     </Stack.Navigator>
   );
 }
@@ -101,6 +102,18 @@ function DrawerScreens() {
     </Drawer.Navigator>
   );
 }
+const linking = {
+  prefixes: ['https://avrupaninsesi.com'],
+  config: {
+    screens: {
+      Anasayfa: {
+        screens: {
+          HaberlerDetay: 'haber/:slug',
+        },
+      },
+    },
+  },
+};
 
 // Ana uygulama bileşeni
 export default function App() {
@@ -110,7 +123,7 @@ export default function App() {
 
 
   return (
-    <NavigationContainer ref={navigationRef}>
+    <NavigationContainer ref={navigationRef} linking={linking}>
       <DrawerScreens />
     </NavigationContainer>
   );

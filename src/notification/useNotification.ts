@@ -62,7 +62,7 @@ const newNotification = {
   read: false,
 };
 
-      console.log("Yeni Bildirim", newNotification)
+    console.log("Yeni Bildirim", newNotification)
     existingNotifications.push(newNotification);
     await AsyncStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(existingNotifications));
     console.log("Bildirim AsyncStorage'a kaydedildi:", newNotification.title);

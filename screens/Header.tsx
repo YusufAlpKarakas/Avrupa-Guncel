@@ -24,7 +24,7 @@ export default function Header({ navigation, getFormattedDate, onSearchPress }: 
           >
             <Icon name="menu" size={28} color="#333" />
           </TouchableOpacity>
-          <Image source={require('../assets/akib-21.png')} style={styles.logo} />
+          <Image source={require('../assets/yeni-logo.png')} style={styles.logo} />
           <TouchableOpacity onPress={() => navigation.navigate('Aramalar')}>
             <Icon 
               name="magnify" 

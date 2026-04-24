@@ -17,6 +17,7 @@ import {
   InteractionManager,
 } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import Header from "./Header";
 import Footer from "./Footer";
 import TabBar from "./TabBar";
@@ -30,19 +31,30 @@ const KategoriSayfasi = () => {
   const { kategori_id, kategori_baslik } = route.params || {};
 
   const [veri, setVeri] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [hasMore, setHasMore] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
 
-  const [ads, setAds] = useState([]);
+  // 🔴 REKLAM STATE’LERİ (API UYUMLU)
+  const [headerAds, setHeaderAds] = useState([]);
+  const [inlineAds, setInlineAds] = useState([]);
+  const [footerAds, setFooterAds] = useState([]);
   const [adsLoading, setAdsLoading] = useState(true);
+  const [notificationCount, setNotificationCount] = useState(0);
 
   const isMounted = useRef(true);
 
-  const headerFadeAnim = useRef(new Animated.Value(1)).current;
-  const footerFadeAnim = useRef(new Animated.Value(1)).current;
+  /* ------------------ TARİH ------------------ */
+  const getFormattedDate = () => {
+    const now = new Date();
+    return now.toLocaleDateString("tr-TR", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  };
 
   useEffect(() => {
     isMounted.current = true;
@@ -53,47 +65,26 @@ const KategoriSayfasi = () => {
     };
   }, [kategori_id]);
 
+  /* ------------------ HABERLER ------------------ */
   const fetchData = async (sayfa = 1) => {
     if (!kategori_id) return;
+
     try {
-      if (sayfa === 1) setLoading(true);
-      else setLoadingMore(true);
+      sayfa === 1 ? setLoading(true) : setLoadingMore(true);
 
       const response = await fetch(
         `${BASE_URL}/kategoriler/liste?id=${kategori_id}&sayfa=${sayfa}`
       );
       const json = await response.json();
 
-      if (json.hata === 0 && json.veri) {
-        const fixedList = await Promise.all(
-          json.veri.map(async (item) => {
-            try {
-              if (item.resim && item.resim.includes("/wp-json/wp/v2/media/")) {
-                const mediaRes = await fetch(item.resim);
-                const mediaJson = await mediaRes.json();
-                return { ...item, resim: mediaJson.source_url || item.resim };
-              } else {
-                return {
-                  ...item,
-                  resim: item.resim?.startsWith("http")
-                    ? item.resim
-                    : `${BASE_URL}${item.resim}`,
-                };
-              }
-            } catch {
-              return item;
-            }
-          })
-        );
+      if (json?.hata === 0 && json?.veri) {
+        if (sayfa === 1) setVeri(json.veri);
+        else setVeri((prev) => [...prev, ...json.veri]);
 
-        if (sayfa === 1) setVeri(fixedList);
-        else setVeri((prev) => [...prev, ...fixedList]);
-        setHasMore(fixedList.length === 5);
-      } else {
-        alert(json.hata_mesaj || "Veri alınamadı");
+        setHasMore(json.veri.length === 5);
       }
-    } catch (error) {
-      alert("Bağlantı hatası: " + error.message);
+    } catch (e) {
+      alert("Veri alınamadı");
     } finally {
       if (isMounted.current) {
         setLoading(false);
@@ -102,71 +93,58 @@ const KategoriSayfasi = () => {
       }
     }
   };
+const NOTIFICATIONS_STORAGE_KEY = '@app_notifications';
 
-  // 🔹 Reklamları API’den çek
+const loadNotificationCount = async () => {
+  try {
+    const stored = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+    const list = stored ? JSON.parse(stored) : [];
+    const unreadCount = list.filter(n => !n.read).length; // okunmamışları say
+    setNotificationCount(unreadCount);
+  } catch (e) {
+    console.log('❌ notificationCount okunamadı', e);
+  }
+};
+
+useEffect(() => {
+  const unsubscribe = navigation.addListener('focus', () => {
+    loadNotificationCount(); // her ana sayfa açıldığında badge güncellenir
+  });
+  return unsubscribe;
+}, [navigation]);
+  /* ------------------ REKLAMLAR (API LOGUNA UYUMLU) ------------------ */
   const fetchAds = async () => {
     try {
-      console.log("Reklam API çağrılıyor...");
-      const response = await fetch("https://api.avrupaninsesi.com/reklamlar/index");
+      const response = await fetch(`${BASE_URL}/reklamlar/index`);
       const json = await response.json();
 
-      console.log("Reklam API cevabı:", json);
-
-      if (json.hata === 0 && json.veri) {
-        // API’den gelen veri: [{ resim: "...", link: "..." }]
-        setAds(json.veri);
-      } else {
-        console.log("Reklam API hata:", json.hata_mesaj);
+      if (json?.hata === 0 && json?.veri) {
+        setHeaderAds(json.veri.header || []);
+        setInlineAds(json.veri.ikinci || []);
+        setFooterAds(json.veri.ucuncu || []);
       }
-    } catch (error) {
-      console.log("Reklam Hatası:", error);
+    } catch (e) {
+      console.log("Reklam Hatası:", e);
     } finally {
       setAdsLoading(false);
-      console.log("Reklam yükleme tamamlandı.");
     }
   };
 
-  const loadMore = () => {
-    if (loading || loadingMore || !hasMore) return;
-    const nextPage = page + 1;
-    setPage(nextPage);
-    fetchData(nextPage);
-  };
-
-  const onRefresh = () => {
-    setRefreshing(true);
-    setPage(1);
-    fetchData(1);
-    fetchAds();
-  };
-
-  const getFormattedDate = () => {
-    const now = new Date();
-    return now.toLocaleDateString("tr-TR", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    });
-  };
-
+  /* ------------------ HABER KARTI (AYNI) ------------------ */
   const renderNewsItem = ({ item }) => {
     const imageUrl =
-      item.resim && item.resim.trim() !== ""
-        ? item.resim.startsWith("http")
-          ? item.resim
-          : `${BASE_URL}${item.resim}`
-        : null;
+      item.resim && item.resim.startsWith("http")
+        ? item.resim
+        : `${BASE_URL}${item.resim}`;
 
     return (
       <TouchableOpacity
         style={styles.card}
-        onPress={() => navigation.navigate("HaberlerDetay", { id: item.id })}
+        onPress={() =>
+          navigation.navigate("HaberlerDetay", { id: item.id })
+        }
       >
-        {imageUrl ? (
-          <Image source={{ uri: imageUrl }} style={styles.image} />
-        ) : (
-          <View style={[styles.image, { backgroundColor: "#eee" }]} />
-        )}
+        <Image source={{ uri: imageUrl }} style={styles.image} />
         <View style={{ flex: 1, marginLeft: 10 }}>
           <Text style={styles.title}>{item.baslik}</Text>
           <Text style={styles.date}>{item.tarih}</Text>
@@ -175,13 +153,18 @@ const KategoriSayfasi = () => {
     );
   };
 
-  // 🔹 Inline reklam component
+  /* ------------------ INLINE REKLAM (AYNI TASARIM) ------------------ */
   const AdInline = ({ adIndex }) => {
+    if (!inlineAds.length) return null;
+
     const fadeAnim = useRef(new Animated.Value(1)).current;
-    const [currentIndex, setCurrentIndex] = useState(adIndex % ads.length);
+    const [currentIndex, setCurrentIndex] = useState(
+      adIndex % inlineAds.length
+    );
 
     useEffect(() => {
-      if (ads.length < 2) return;
+      if (inlineAds.length < 2) return;
+
       const interval = setInterval(() => {
         InteractionManager.runAfterInteractions(() => {
           Animated.timing(fadeAnim, {
@@ -189,7 +172,7 @@ const KategoriSayfasi = () => {
             duration: 800,
             useNativeDriver: true,
           }).start(() => {
-            setCurrentIndex((prev) => (prev + 1) % ads.length);
+            setCurrentIndex((prev) => (prev + 1) % inlineAds.length);
             Animated.timing(fadeAnim, {
               toValue: 1,
               duration: 800,
@@ -198,92 +181,69 @@ const KategoriSayfasi = () => {
           });
         });
       }, 8000);
-      return () => clearInterval(interval);
-    }, [ads]);
 
-    const ad = ads[currentIndex];
+      return () => clearInterval(interval);
+    }, []);
+
+    const ad = inlineAds[currentIndex];
     if (!ad?.resim) return null;
+
+    const imageUrl = ad.resim.startsWith("http")
+      ? ad.resim
+      : `${BASE_URL}${ad.resim}`;
 
     return (
       <TouchableOpacity
         style={styles.reklamContainer}
-        onPress={async () => {
-          const url = ad.link;
-          if (url && (await Linking.canOpenURL(url))) Linking.openURL(url);
-        }}
+        onPress={() => ad.link && Linking.openURL(ad.link)}
       >
         <Animated.Image
-          source={{ uri: ad.resim }}
+          source={{ uri: imageUrl }}
           style={[styles.reklamImage, { opacity: fadeAnim }]}
         />
       </TouchableOpacity>
     );
   };
 
-  // 🔹 Header reklamı
-  const renderAdHeader = () => {
-    if (adsLoading || !ads.length) return null;
-    const ad = ads[0];
+  /* ------------------ HEADER / FOOTER REKLAMI (AYNI) ------------------ */
+  const renderAd = (ad) => {
     if (!ad?.resim) return null;
+
+    const imageUrl = ad.resim.startsWith("http")
+      ? ad.resim
+      : `${BASE_URL}${ad.resim}`;
 
     return (
       <TouchableOpacity
         style={styles.reklamContainer}
-        onPress={async () => {
-          const url = ad.link;
-          if (url && (await Linking.canOpenURL(url))) Linking.openURL(url);
-        }}
+        onPress={() => ad.link && Linking.openURL(ad.link)}
       >
-        <Image source={{ uri: ad.resim }} style={styles.reklamImage} />
+        <Image source={{ uri: imageUrl }} style={styles.reklamImage} />
       </TouchableOpacity>
     );
   };
 
-  // 🔹 Footer reklamı
-  const renderAdFooter = () => {
-    if (adsLoading || !ads.length) return null;
-    const ad = ads[1] || ads[0];
-    if (!ad?.resim) return null;
-
-    return (
-      <TouchableOpacity
-        style={styles.reklamContainer}
-        onPress={async () => {
-          const url = ad.link;
-          if (url && (await Linking.canOpenURL(url))) Linking.openURL(url);
-        }}
-      >
-        <Image source={{ uri: ad.resim }} style={styles.reklamImage} />
-      </TouchableOpacity>
-    );
-  };
-
+  /* ------------------ DATA BİRLEŞTİR (AYNI MANTIK) ------------------ */
   const combinedData = [];
   veri.forEach((item, index) => {
     combinedData.push({ type: "news", data: item });
-    if ((index + 1) % 3 === 0) combinedData.push({ type: "ad", adIndex: index });
+    if ((index + 1) % 3 === 0)
+      combinedData.push({ type: "ad", adIndex: index });
   });
 
   const renderItem = ({ item }) => {
-    if (item.type === "news") return renderNewsItem({ item: item.data });
-    if (item.type === "ad") return <AdInline adIndex={item.adIndex} />;
+    if (item.type === "news")
+      return renderNewsItem({ item: item.data });
+    if (item.type === "ad")
+      return <AdInline adIndex={item.adIndex} />;
     return null;
   };
-
-  const renderFooterLoader = () =>
-    loadingMore ? (
-      <View style={{ paddingVertical: 15 }}>
-        <ActivityIndicator size="small" color="#333" />
-      </View>
-    ) : null;
 
   if (loading) {
     return (
       <SafeAreaView style={styles.loading}>
         <ActivityIndicator size="large" color="#333" />
-        <Text style={{ marginTop: 10, fontSize: 16, color: "#333" }}>
-          Yükleniyor...
-        </Text>
+        <Text>Yükleniyor...</Text>
       </SafeAreaView>
     );
   }
@@ -295,25 +255,43 @@ const KategoriSayfasi = () => {
           height: Platform.OS === "android" ? StatusBar.currentHeight : 0,
         }}
       />
+
       <Header
         navigation={navigation}
         getFormattedDate={getFormattedDate}
-        onSearchPress={() => alert("Arama butonuna basıldı")}
       />
 
       <FlatList
         data={combinedData}
         renderItem={renderItem}
-        keyExtractor={(item, index) => `${item.type}-${index}`}
-        onEndReached={loadMore}
+        keyExtractor={(item, index) =>
+          item.type === "news"
+            ? `news-${item.data.id}`
+            : `ad-${index}`
+        }
+        onEndReached={() => {
+          if (!loadingMore && hasMore) {
+            const nextPage = page + 1;
+            setPage(nextPage);
+            fetchData(nextPage);
+          }
+        }}
         onEndReachedThreshold={0.5}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              setPage(1);
+              fetchData(1);
+              fetchAds();
+            }}
+          />
         }
         contentContainerStyle={{ padding: 10, paddingBottom: 80 }}
         ListHeaderComponent={
           <>
-            {renderAdHeader()}
+            {!adsLoading && renderAd(headerAds[0])}
             <View style={styles.categoryHeader}>
               <Text style={styles.categoryTitle}>{kategori_baslik}</Text>
             </View>
@@ -321,33 +299,28 @@ const KategoriSayfasi = () => {
         }
         ListFooterComponent={
           <View>
-            {renderAdFooter()}
-            {renderFooterLoader()}
+            {!adsLoading && renderAd(footerAds[0])}
+            {loadingMore && (
+              <ActivityIndicator style={{ marginVertical: 15 }} />
+            )}
             <Footer
               socialLinks={[
-                {
-                  name: "facebook",
-                  url: "https://www.facebook.com/avrupaninsesi",
-                },
-                {
-                  name: "twitter",
-                  url: "https://x.com/avrupaninsesieu",
-                },
-                {
-                  name: "instagram",
-                  url: "https://www.instagram.com/avrupaninsesi",
-                },
-                {
-                  name: "youtube",
-                  url: "https://www.youtube.com/@AvrupannSesi",
-                },
+              { name: "facebook", url: "https:\/\/www.facebook.com\/akibmedya" },
+              { name: "instagram", url: "https:\/\/www.instagram.com\/akibmedya"},
+              { name: "youtube", url: "https:\/\/www.youtube.com\/@akibmedya"},
+              { name: "x", url: "https:\/\/x.com\/akibmedya"},
               ]}
             />
           </View>
         }
       />
-      <TabBar navigation={navigation} />
-    </SafeAreaView>
+
+<TabBar
+  navigation={navigation}
+  notificationCount={notificationCount} // badge burada
+  onClearNotifications={() => setNotificationCount(0)}
+/>     
+</SafeAreaView>
   );
 };
 
@@ -360,15 +333,11 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     overflow: "hidden",
     elevation: 2,
-    shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
     padding: 10,
   },
   image: { width: 100, height: 80, borderRadius: 6 },
   title: { fontSize: 16, fontWeight: "bold", color: "#333" },
-  date: { fontSize: 12, color: "#999", marginVertical: 2 },
+  date: { fontSize: 12, color: "#999" },
   categoryHeader: {
     paddingHorizontal: 15,
     paddingVertical: 10,

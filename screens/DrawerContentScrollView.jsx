@@ -14,10 +14,10 @@ export default function CustomDrawerContent(props) {
   const [loading, setLoading] = useState(true);
 
   const socialLinks = [
-    { name: "facebook", url: "https://www.facebook.com/avrupaninsesi", color: "#1877F2" },
-    { name: "instagram", url: "https://www.instagram.com/avrupaninsesi", color: "#E1306C" },
-    { name: "youtube", url: "https://www.youtube.com/@AvrupannSesi", color: "#FF0000" },
-    { name: "x", url: "https://x.com/avrupaninsesieu", color: "#000000" },
+    { name: "facebook", url: "https:\/\/www.facebook.com\/akibmedya", color: "#1877F2" },
+    { name: "instagram", url: "https:\/\/www.instagram.com\/akibmedya", color: "#E1306C" },
+    { name: "youtube", url: "https:\/\/www.youtube.com\/@akibmedya", color: "#FF0000" },
+    { name: "x", url: "https:\/\/x.com\/akibmedya", color: "#000000" },
   ];
 
   useEffect(() => {
@@ -66,7 +66,7 @@ export default function CustomDrawerContent(props) {
         {/* Üst Kısım (Logo + Başlık) */}
         <View style={styles.headerContainer}>
           <Image 
-            source={require('../assets/akib-favicon.png')} 
+            source={require('../assets/akib-favicon.jpg')} 
             style={styles.logo} 
           />
           <Text style={styles.appName}>Akib Medya</Text>
